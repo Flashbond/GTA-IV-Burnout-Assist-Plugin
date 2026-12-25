@@ -1,4 +1,4 @@
-# GTA IV BURNOUT ASSIST PLUGİN
+# GTA IV BURNOUT ASSIST PLUGIN
 
 **A lightweight GTA IV ASI plugin for wheelspin-focused burnout launches.**
 
