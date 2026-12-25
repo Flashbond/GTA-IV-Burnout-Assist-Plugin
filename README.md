@@ -1,77 +1,38 @@
-# BurnoutAssist
+# BURNOUT ASSIST
 
 **A lightweight GTA IV ASI plugin for wheelspin-focused burnout launches.**
 
-BurnoutAssist adds a simple, configurable way to get more aggressive launches in *Grand Theft Auto IV*. While the activation combo is held, the plugin boosts the game's native vehicle drive scalar to help produce wheelspin and a harder launch.
+BurnoutAssist adds a simple, configurable way to get more aggressive launches in *Grand Theft Auto IV*. While the activation combo is held, the plugin helps to produce wheelspin and a harder launch.
 
-## What It Does
+## REQUIREMENTS
+- GTA IV Complete Edition, GTAIV.exe version 1.2.0.59
+- An ASI loader (for example Ultimate ASI Loader)
 
-- Adds a configurable burnout/launch assist to GTA IV.
-- Uses a keyboard combination to activate the assist while driving.
-- Boosts the game's native drive scalar instead of applying a scripted force to the vehicle.
-- Leaves the game's automatic gearbox and normal clutch behavior alone.
-- Supports the game's control mapping for the trigger key when the mapping is available.
-- Keeps logging quiet by default.
+## INSTALLATION
+Copy `BurnoutAssist.asi` to the folder your ASI loader loads plugins from.
+*BurnoutAssist.ini* is created next to it on first launch.
 
-BurnoutAssist is intended to enhance the feel of a launch, not to replace GTA IV's vehicle physics or implement a separate transmission system.
+## USAGE
+The plugin adds a **"Burnout Assist"** entry to the Controls menu. Its default key
+is R. Hold that key together with the throttle. Release it and press it again
+for another burnout.
 
-## How It Works
+> **SETTINGS** (`BurnoutAssist.ini` — restart the game after changing)
 
-BurnoutAssist is a native 32-bit ASI plugin for the supported GTA IV executable. It installs a guarded call-site hook and increases the native vehicle drive scalar only while the activation conditions are met.
+| Setting | Default | Options | Notes |
+| :--- | :---: | :--- | :--- |
+| `Enable` | `1` | `0` = Off, `1` = On | Enables or disables the assist. |
+| `AllGears` | `0` | `0` = First gear only<br>`1` = All forward gears | Applied again on each upshift. In higher gears the tyres usually hold, so you mostly hear a short rev. |
 
-The hook checks the expected instruction and target before patching, helping prevent the plugin from modifying an unexpected code location. The plugin also performs a strict executable-version check.
+## KNOWN ISSUE - DISABLE THE PLUGIN INSTEAD OF DELETING IT
+The **"Burnout Assist"** entry is a control row that the game normally keeps hidden. The key you bind to it stays in your settings after the plugin is removed. If you then give that key back to another action (for example **Left Shift** to "Lean Forward"), the hidden row becomes empty. The game treats it as a **critical control** and **will not save your control settings**, and you cannot see which row is missing.
 
-The assist activates while **native throttle input + mapped trigger key** are held together. When the game's control mapping can be read, the trigger follows the key assigned to the plugin's mapped in-vehicle control. If that mapping cannot be read, BurnoutAssist falls back to `TriggerKey` in the INI file.
+To turn the mod off, set **`Enable=0`**. The menu entry stays visible.
 
-## Installation
+If you want to delete the plugin, **do this first**:
+1. Set "Burnout Assist" back to **R**.
+1. Restore your other keys (for example "Lean Forward" = **Left Shift**).
+1. **Save the settings** and exit the game.
+1. Delete `BurnoutAssist.asi` and `BurnoutAssist.ini`.
 
-1. Download the release ZIP from the GitHub repository.
-2. Extract `BurnoutAssist.asi` from the ZIP.
-3. Copy `BurnoutAssist.asi` into your GTA IV `plugins` folder.
-4. Launch the game.
-
-If your GTA IV installation does not already have a `plugins` folder, make sure your ASI loader setup supports the folder before installing the plugin.
-
-On first launch, BurnoutAssist creates `BurnoutAssist.ini` beside the plugin if the INI file does not already exist. Existing INI files are preserved.
-
-## Configuration
-
-Open `BurnoutAssist.ini` in a text editor. The file is created with defaults on first run.
-
-```ini
-[BurnoutAssist]
-Enabled=1
-ForceMultiplier=2.35
-TriggerKey=SHIFT
-Debug=0
-```
-
-| Setting | Description |
-|---|---|
-| `Enabled` | Enables (`1`) or disables (`0`) the assist. |
-| `ForceMultiplier` | Controls how strongly the native drive scalar is boosted while the assist is active. Higher values can produce more wheelspin and more aggressive launches. |
-| `TriggerKey` | Fallback trigger key used if the game's mapped control cannot be read. The in-game mapping takes priority when available. |
-| `Debug` | Enables (`1`) or disables (`0`) additional debug output. Leave it at `0` for normal use. |
-
-The activation combination is **native throttle input + mapped trigger key**. The trigger key follows the game's mapping when available; `TriggerKey` is a fallback, not necessarily the key that will be used in that case.
-
-Start with the default multiplier and adjust it gradually. The result varies by vehicle and driving conditions.
-
-## Important Notes
-
-- **Supported executable:** GTA IV Complete Edition **1.2.0.59, 32-bit (x86)**.
-- The plugin is version-specific. Other game builds are not supported unless explicitly confirmed.
-- BurnoutAssist does not add a new gearbox, manually control clutch timing, or force a fixed-duration launch.
-- Results vary between vehicles. A multiplier that feels good on one car may be too aggressive on another.
-- Higher multipliers can cause excessive wheelspin and may make a vehicle harder to control.
-- Do not edit the executable or move the hook to another address unless you know exactly what you are changing.
-- If the game or plugin reports a version or hook-validation failure, do not force the plugin to run on that executable.
-- Keep `Debug=0` unless you are troubleshooting.
-
-## Compatibility
-
-BurnoutAssist targets the 32-bit GTA IV Complete Edition executable version **1.2.0.59**. Compatibility with other versions, third-party patches, or conflicting ASI plugins has not been confirmed.
-
-## Limitations
-
-This mod works only with 4 or 6-wheel ground vehicles.
+Already deleted it and **cannot save your controls**? Put the plugin back, follow the steps above, then delete it again.
