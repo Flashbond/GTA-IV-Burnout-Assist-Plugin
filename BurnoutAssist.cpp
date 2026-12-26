@@ -1,9 +1,13 @@
-// BurnoutAssist v1.0.0
+// BurnoutAssist v1.1.0
 // Burnout mode for GTA IV Complete Edition 1.2.0.59 (x86). No ScriptHook needed.
 //
 // While the Burnout Assist key and throttle are held, engine RPM is held at
 // 0.95 with the clutch engaged. The burnout ends once vehicle speed reaches 80%
 // of the driven wheels' surface speed. No torque or friction values are changed.
+//
+// Recovery: if the car is rolling backwards and throttle + key are held, the
+// game treats the throttle as brake. First gear is then forced, with full gas
+// and no brake, until the backward motion stops.
 //
 // INI: Enable (default 1), AllGears (default 0).
 //
@@ -19,40 +23,41 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 
 static_assert(sizeof(void*) == 4, "Build this plugin as 32-bit (x86)");
 typedef uintptr_t uptr;
 
 // ---- Addresses (preferred base 0x400000; g_delta is added at run time) ----
-static const uptr IMAGE_BASE             = 0x00400000;
-static const uptr VA_LOCAL_PLAYER_INDEX  = 0x01036F14;
-static const uptr VA_PLAYER_INFO_ARRAY   = 0x011A8808;
-static const uptr VA_C2FDB0              = 0x00C2FDB0; // wheel force calculation
-static const uptr VA_CALL_C2FDB0         = 0x00C2FB6B;
+static const uptr IMAGE_BASE = 0x00400000;
+static const uptr VA_LOCAL_PLAYER_INDEX = 0x01036F14;
+static const uptr VA_PLAYER_INFO_ARRAY = 0x011A8808;
+static const uptr VA_C2FDB0 = 0x00C2FDB0; // wheel force calculation
+static const uptr VA_CALL_C2FDB0 = 0x00C2FB6B;
 static const uptr VA_LOCALIZATION_LOOKUP = 0x008C5BE0;
-static const uptr VA_LABEL_CALL_ROW      = 0x00B1A2AC;
-static const uptr VA_LABEL_CALL_LIST     = 0x00B1BB30;
-static const uptr VA_MAPPING_FILTER_88   = 0x00B1ACC3; // hidden control row filter
-static const uptr VA_CONTROL_MAP_A       = 0x016334C8;
-static const uptr VA_INPUT_STATE_BASE    = 0x018B7A90;
-static const uptr VA_INPUT_STATE_BANK    = 0x018B7DA0;
-static const int  BURNOUT_MAPPING_ROW    = 49;
+static const uptr VA_LABEL_CALL_ROW = 0x00B1A2AC;
+static const uptr VA_LABEL_CALL_LIST = 0x00B1BB30;
+static const uptr VA_MAPPING_FILTER_88 = 0x00B1ACC3; // hidden control row filter
+static const uptr VA_CONTROL_MAP_A = 0x016334C8;
+static const uptr VA_INPUT_STATE_BASE = 0x018B7A90;
+static const uptr VA_INPUT_STATE_BANK = 0x018B7DA0;
+static const int  BURNOUT_MAPPING_ROW = 49;
 
 // ---- Vehicle and transmission fields ----
 static const uptr V_WHEEL_COUNT = 0x0F84;
-static const uptr V_GAS         = 0x1078;
-static const uptr V_TYPE        = 0x1304; // 0 = car
-static const uptr T_RPM         = 0x04;
-static const uptr T_CLUTCH      = 0x10;
+static const uptr V_GAS = 0x1078;
+static const uptr V_BRAKE = 0x107C;
+static const uptr V_MATRIX = 0x20;   // forward axis at matrix + 0x10
+static const uptr VT_VELOCITY = 0xEC;   // virtual: get velocity vector
+static const uptr V_TYPE = 0x1304; // 0 = car
+static const uptr T_RPM = 0x04;
+static const uptr T_CLUTCH = 0x10;
 
 static uptr  g_delta = 0;
 // Tuned constants
-static const float KICK_RPM        = 0.95f; // RPM written (limiter is at 1.0)
-static const float REKICK_RPM      = 0.94f; // write it again when RPM drops below
-static const float GRIP_RATIO      = 0.80f; // vehicle speed / wheel speed
+static const float KICK_RPM = 0.95f; // RPM written (limiter is at 1.0)
+static const float GRIP_RATIO = 0.83f; // vehicle speed / wheel speed
 static const float MIN_WHEEL_SPEED = 2.0f;  // no grip check below this
-static const int   FALLBACK_KEY    = VK_LSHIFT; // if no menu binding is readable
+static const int   FALLBACK_KEY = VK_LSHIFT; // if no menu binding is readable
 
 static bool g_enabled = true;
 static bool g_allGears = false;
@@ -65,7 +70,7 @@ template <typename T> static bool Rd(uptr address, T& value)
 {
     SIZE_T got = 0;
     return ReadProcessMemory(GetCurrentProcess(), (LPCVOID)address,
-                             &value, sizeof(T), &got) && got == sizeof(T);
+        &value, sizeof(T), &got) && got == sizeof(T);
 }
 
 static bool WriteCode(uptr address, const void* bytes, size_t size)
@@ -119,9 +124,9 @@ static void RestoreCallPatch(CallPatch& patch)
 // ---------------------------------------------------------------------------
 // Version check (version.dll is loaded at run time)
 // ---------------------------------------------------------------------------
-typedef DWORD (WINAPI *PFN_SizeA)(LPCSTR, LPDWORD);
-typedef BOOL  (WINAPI *PFN_InfoA)(LPCSTR, DWORD, DWORD, LPVOID);
-typedef BOOL  (WINAPI *PFN_QueryA)(LPCVOID, LPCSTR, LPVOID*, PUINT);
+typedef DWORD(WINAPI* PFN_SizeA)(LPCSTR, LPDWORD);
+typedef BOOL(WINAPI* PFN_InfoA)(LPCSTR, DWORD, DWORD, LPVOID);
+typedef BOOL(WINAPI* PFN_QueryA)(LPCVOID, LPCSTR, LPVOID*, PUINT);
 
 static bool CheckVersion()
 {
@@ -130,7 +135,7 @@ static bool CheckVersion()
 
     PFN_SizeA  getSize = (PFN_SizeA)GetProcAddress(dll, "GetFileVersionInfoSizeA");
     PFN_InfoA  getInfo = (PFN_InfoA)GetProcAddress(dll, "GetFileVersionInfoA");
-    PFN_QueryA query   = (PFN_QueryA)GetProcAddress(dll, "VerQueryValueA");
+    PFN_QueryA query = (PFN_QueryA)GetProcAddress(dll, "VerQueryValueA");
 
     bool ok = false;
     char exePath[MAX_PATH] = {};
@@ -146,9 +151,9 @@ static bool CheckVersion()
         if (query(buffer, "\\", (LPVOID*)&info, &length) &&
             info && length >= sizeof(VS_FIXEDFILEINFO)) {
             ok = HIWORD(info->dwFileVersionMS) == 1 &&
-                 LOWORD(info->dwFileVersionMS) == 2 &&
-                 HIWORD(info->dwFileVersionLS) == 0 &&
-                 LOWORD(info->dwFileVersionLS) == 59;
+                LOWORD(info->dwFileVersionMS) == 2 &&
+                HIWORD(info->dwFileVersionLS) == 0 &&
+                LOWORD(info->dwFileVersionLS) == 59;
         }
     }
 
@@ -175,7 +180,7 @@ static void CreateIniIfMissing()
         "AllGears=0\r\n";
 
     HANDLE file = CreateFileA(g_iniPath, GENERIC_WRITE, 0, NULL,
-                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE)
         return;
     DWORD written = 0;
@@ -192,7 +197,7 @@ static void LoadConfig()
 // ---------------------------------------------------------------------------
 // Key binding: row in the Controls menu
 // ---------------------------------------------------------------------------
-typedef wchar_t* (__thiscall *PFN_Lookup)(void* self, const char* key);
+typedef wchar_t* (__thiscall* PFN_Lookup)(void* self, const char* key);
 static PFN_Lookup g_originalLookup = NULL;
 static wchar_t g_label[] = L"Burnout Assist";
 
@@ -210,10 +215,10 @@ static void InstallMenuLabel()
 {
     g_originalLookup = (PFN_Lookup)(VA_LOCALIZATION_LOOKUP + g_delta);
     if (!InstallCallPatch(g_rowLabelPatch, VA_LABEL_CALL_ROW,
-                          VA_LOCALIZATION_LOOKUP, (void*)&HookControlLabel))
+        VA_LOCALIZATION_LOOKUP, (void*)&HookControlLabel))
         return;
     if (!InstallCallPatch(g_listLabelPatch, VA_LABEL_CALL_LIST,
-                          VA_LOCALIZATION_LOOKUP, (void*)&HookControlLabel))
+        VA_LOCALIZATION_LOOKUP, (void*)&HookControlLabel))
         RestoreCallPatch(g_rowLabelPatch);
 }
 
@@ -289,11 +294,25 @@ static bool IsFourWheelCar(uptr vehicle)
 {
     int type = -1, wheels = 0;
     return Rd(vehicle + V_TYPE, type) && type == 0 &&
-           Rd(vehicle + V_WHEEL_COUNT, wheels) && wheels > 2;
+        Rd(vehicle + V_WHEEL_COUNT, wheels) && wheels >  2;
 }
 
-typedef float (__thiscall *PFN_C2FDB0)(short*, int*, int, float, float, float);
+typedef float(__thiscall* PFN_C2FDB0)(short*, int*, int, float, float, float);
 static PFN_C2FDB0 g_originalC2FDB0 = NULL;
+
+typedef const float* (__thiscall* PFN_GetVelocity)(void* self, float* out);
+
+// Signed speed along the car's forward axis, obtained the same way the game
+// does it in the caller of the hooked function. Negative = rolling backwards.
+static float ForwardSpeed(uptr car)
+{
+    float buffer[8] = {};
+    const uptr vtable = *(const uptr*)car;
+    const PFN_GetVelocity getVelocity = *(const PFN_GetVelocity*)(vtable + VT_VELOCITY);
+    const float* v = getVelocity((void*)car, buffer);
+    const float* forward = (const float*)(*(const uptr*)(car + V_MATRIX) + 0x10);
+    return v[0] * forward[0] + v[1] * forward[1] + v[2] * forward[2];
+}
 
 // State of the current key press. Releasing the key or changing vehicle resets it.
 static short g_gear = 0;          // highest gear seen during this press
@@ -337,7 +356,7 @@ static void TrackGear(short gear)
 // __fastcall matches the original __thiscall layout (EDX is unused).
 // p4 = surface speed of the driven wheels, p5 = forward speed of the vehicle.
 static float __fastcall HookC2FDB0(short* trans, void* /*edx*/, int* vehicle,
-                                   int drivenCount, float p4, float p5, float dt)
+    int drivenCount, float p4, float p5, float dt)
 {
     const uptr car = (uptr)vehicle;
 
@@ -353,33 +372,52 @@ static float __fastcall HookC2FDB0(short* trans, void* /*edx*/, int* vehicle,
             ResetPress();
         }
 
-        TrackGear(gear);
+        // Rolling backwards with the throttle held arrives here as brake input.
+        float brake = 0.0f;
+        if ((gear == 0 || gear == 1) && Rd(car + V_BRAKE, brake) && brake >= 0.5f &&
+            ForwardSpeed(car) < -0.1f) {
+            // Gas and brake are read again by the caller after this function,
+            // so the override applies to the current physics step.
+            *trans = 1;
+            *(float*)(car + V_GAS) = 1.0f;
+            *(float*)(car + V_BRAKE) = 0.0f;
+            *(float*)((BYTE*)trans + T_RPM) = KICK_RPM;
+            *(float*)((BYTE*)trans + T_CLUTCH) = 1.0f;
+            g_gear = 1;
+            g_kicked = true;
+            g_slipped = true; // end at the first regrip after the recovery
+            g_finished = false;
+            g_startWheelSpeed = 0.0f;
+        }
+        else {
+            TrackGear(gear);
 
-        if (!g_finished && gear >= 1 && Rd(car + V_GAS, gas) && gas >= 0.5f) {
-            float* rpm = (float*)((BYTE*)trans + T_RPM);
-            const float wheel = fabsf(p4);
-            const float body = fabsf(p5);
-            const bool firstStep = !g_kicked;
+            if (!g_finished && gear >= 1 && Rd(car + V_GAS, gas) && gas >= 0.5f) {
+                float* rpm = (float*)((BYTE*)trans + T_RPM);
+                const float wheel = p4; // signed, forward is positive
+                const float body = p5;
+                const bool firstStep = !g_kicked;
 
-            if (firstStep) {
-                g_startWheelSpeed = wheel;
-            }
-            else if (wheel > MIN_WHEEL_SPEED) {
-                if (body < wheel * GRIP_RATIO)
-                    g_slipped = true;
-                // Stop when the tyres grip again after slipping. Without any
-                // slip: stop at once above first gear; in first gear (heavy
-                // vehicles) stop after the wheels have clearly sped up.
-                else if (g_slipped || gear > 1 ||
-                         wheel > g_startWheelSpeed + 2.5f * MIN_WHEEL_SPEED)
-                    g_finished = true;
-            }
+                if (firstStep) {
+                    g_startWheelSpeed = wheel;
+                }
+                else if (wheel > MIN_WHEEL_SPEED) {
+                    if (body < wheel * GRIP_RATIO)
+                        g_slipped = true;
+                    // Stop when the tyres grip again after slipping. Without any
+                    // slip: stop at once above first gear; in first gear (heavy
+                    // vehicles) stop after the wheels have clearly sped up.
+                    else if (g_slipped || gear > 1 ||
+                        wheel > g_startWheelSpeed + 2.5f * MIN_WHEEL_SPEED)
+                        g_finished = true;
+                }
 
-            // Once finished, RPM is left alone and the game brings it down.
-            if (!g_finished && (firstStep || *rpm < REKICK_RPM)) {
-                *rpm = KICK_RPM;
-                *(float*)((BYTE*)trans + T_CLUTCH) = 1.0f;
-                g_kicked = true;
+                // Once finished, RPM is left alone and the game brings it down.
+                if (!g_finished) {
+                    *rpm = KICK_RPM;
+                    *(float*)((BYTE*)trans + T_CLUTCH) = 1.0f;
+                    g_kicked = true;
+                }
             }
         }
     }
