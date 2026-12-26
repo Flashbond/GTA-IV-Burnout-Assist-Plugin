@@ -289,7 +289,7 @@ static bool IsFourWheelCar(uptr vehicle)
 {
     int type = -1, wheels = 0;
     return Rd(vehicle + V_TYPE, type) && type == 0 &&
-           Rd(vehicle + V_WHEEL_COUNT, wheels) && wheels == 4;
+           Rd(vehicle + V_WHEEL_COUNT, wheels) && wheels > 2;
 }
 
 typedef float (__thiscall *PFN_C2FDB0)(short*, int*, int, float, float, float);
